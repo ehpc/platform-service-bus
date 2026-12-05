@@ -2,11 +2,13 @@ name: Security dependency validation
 on:
   push:
     branches: [security/fix-logrus]
+  pull_request:
+    branches: [master]
 permissions:
   contents: read
 jobs:
   resolve:
-    if: "!contains(github.event.head_commit.message, '[resolved]')"
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[resolved]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -31,7 +33,7 @@ jobs:
           git commit -m 'Fix logrus vulnerability [resolved]'
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push origin "HEAD:${GITHUB_REF_NAME}"
   validate:
-    if: "contains(github.event.head_commit.message, '[resolved]')"
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[resolved]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
