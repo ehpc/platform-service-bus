@@ -1,45 +1,20 @@
 name: Security dependency validation
 on:
   push:
-    branches: [security/fix-logrus]
+    branches: [master]
   pull_request:
     branches: [master]
 permissions:
   contents: read
 jobs:
-  resolve:
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[resolved]')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
-        with:
-          go-version: '1.23'
-      - name: Resolve patched logrus and checksums
-        run: go get github.com/sirupsen/logrus@v1.8.3 && go mod tidy
-      - name: Commit resolver output
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git diff --check
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add go.mod go.sum
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m 'Fix logrus vulnerability [resolved]'
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push origin "HEAD:${GITHUB_REF_NAME}"
   validate:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[resolved]'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
         with:
-          go-version: '1.23'
-      - run: go test ./...
+          go-version: '1.13.15'
+      - run: go test -mod=readonly ./...
