@@ -144,6 +144,7 @@ func TestStartServer(t *testing.T) {
 			url:               "/test7?q1=1&q2=2",
 			method:            "GET",
 			expectedArgs: map[string]string{"q1": "1", "q2": "2"},
+			expectedData:    "<test>post</test>",
 			expectedError:     false,
 		},
 	}
