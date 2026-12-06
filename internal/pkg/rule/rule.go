@@ -98,7 +98,7 @@ func HandleRule(rule Rule, req *http.Request) ([]string, []byte) {
 		return ""
 	})
 	// Делаем подстановки Form-параметров
-	response = replaceAllStringSubmatchFunc(formRx, responseTemplate, func(groups []string) string {
+	response = replaceAllStringSubmatchFunc(formRx, response, func(groups []string) string {
 		if len(req.PostForm[groups[1]]) == 1 {
 			return req.PostForm[groups[1]][0]
 		}
@@ -130,3 +130,4 @@ func HandleRule(rule Rule, req *http.Request) ([]string, []byte) {
 	response = strings.ReplaceAll(response, "%BODY%", string(body))
 	return rule.To.Headers, []byte(response)
 }
+

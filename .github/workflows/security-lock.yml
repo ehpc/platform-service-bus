@@ -1,0 +1,40 @@
+name: Security dependency validation
+on:
+  push:
+    branches: [master, security/fix-logrus]
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /go.mod
+            /go.sum
+            /.github/workflows/security-lock.yml
+            /main.go
+            /internal/pkg/adapter/adapter.go
+            /internal/pkg/adapter/adapter_test.go
+            /internal/pkg/config/config.go
+            /internal/pkg/config/config_test.go
+            /internal/pkg/rule/rule.go
+            /internal/pkg/rule/rule_test.go
+
+      - name: Assert excluded configuration files are absent
+        run: |
+          test ! -e config/config.json
+          test ! -e config/world-sms-send-to.json
+      - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
+        with:
+          go-version: '1.13.15'
+      - run: go build -mod=readonly ./...
+      - run: go test -mod=readonly ./...
+

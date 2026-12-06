@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"encoding/json"
 	"io/ioutil"
 	"net/http"
 	"net/http/httptest"
@@ -45,15 +46,37 @@ func TestGetEndpoints(t *testing.T) {
 }
 
 func TestStartServer(t *testing.T) {
+
+	redirectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		body, err := ioutil.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "failed to read request body", http.StatusInternalServerError)
+			return
+		}
+		args := make(map[string]string)
+		for key, values := range r.URL.Query() {
+			if len(values) > 0 {
+				args[key] = values[0]
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(struct {
+			Args map[string]string `json:"args"`
+			Data string            `json:"data"`
+		}{Args: args, Data: string(body)})
+	}))
+	defer redirectServer.Close()
 	table := []struct {
-		name              string
-		url               string
-		method            string
-		body              string
-		expected          string
-		expectedHeaders   []string
-		expectedSubstring string
-		expectedError     bool
+		name            string
+		url             string
+		method          string
+		body            string
+		expected        string
+		expectedHeaders []string
+		expectedArgs    map[string]string
+		expectedData    string
+		expectedError   bool
 	}{
 		{
 			name:          "Health check",
@@ -106,21 +129,22 @@ func TestStartServer(t *testing.T) {
 			name:              "Перенаправление GET-запроса",
 			url:               "/test5?q1=1&q2=2",
 			method:            "GET",
-			expectedSubstring: "args\": {\n    \"p\": \"2\", \n    \"q1\": \"1\", \n    \"q2\": \"2\"\n  }",
+			expectedArgs: map[string]string{"p": "2", "q1": "1", "q2": "2"},
 			expectedError:     false,
 		},
 		{
 			name:              "Перенаправление POST-запроса",
 			url:               "/test6",
 			method:            "POST",
-			expectedSubstring: `"data": "<test>post</test>"`,
+			expectedData: "<test>post</test>",
 			expectedError:     false,
 		},
 		{
 			name:              "Перенаправление GET-запроса на POST-запрос сохраняет GET-параметры",
 			url:               "/test7?q1=1&q2=2",
 			method:            "GET",
-			expectedSubstring: "args\": {\n    \"q1\": \"1\", \n    \"q2\": \"2\"\n  }",
+			expectedArgs: map[string]string{"q1": "1", "q2": "2"},
+			expectedData:    "<test>post</test>",
 			expectedError:     false,
 		},
 	}
@@ -182,7 +206,7 @@ func TestStartServer(t *testing.T) {
 					HTTPMethod: "GET",
 				},
 				To: rulePkg.To{
-					URL: "https://httpbin.org/get?p=2",
+					URL: redirectServer.URL + "/get?p=2",
 				},
 			},
 			rulePkg.Rule{
@@ -191,7 +215,7 @@ func TestStartServer(t *testing.T) {
 					HTTPMethod: "POST",
 				},
 				To: rulePkg.To{
-					URL:        "https://httpbin.org/post",
+					URL:        redirectServer.URL + "/post",
 					HTTPMethod: "POST",
 					Data:       "<test>post</test>",
 				},
@@ -202,7 +226,7 @@ func TestStartServer(t *testing.T) {
 					HTTPMethod: "GET",
 				},
 				To: rulePkg.To{
-					URL:        "https://httpbin.org/post",
+					URL:        redirectServer.URL + "/post",
 					HTTPMethod: "POST",
 					Data:       "<test>post</test>",
 				},
@@ -243,9 +267,24 @@ func TestStartServer(t *testing.T) {
 			if err != nil {
 				t.Errorf("Ошибка чтения ответа. Expected nil, got %v", err)
 			}
-			if item.expectedSubstring != "" && strings.Index(string(body), item.expectedSubstring) == -1 {
-				t.Errorf("Неверный ответ. Expected susbstring %v, got %q, len %d", item.expectedSubstring, body, len(body))
-			} else if item.expectedSubstring == "" && string(body) != item.expected {
+			if item.expectedArgs != nil || item.expectedData != "" {
+				var got struct {
+					Args map[string]string `json:"args"`
+					Data string            `json:"data"`
+				}
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Errorf("Invalid JSON response: %v", err)
+				} else {
+					for key, expected := range item.expectedArgs {
+						if actual := got.Args[key]; actual != expected {
+							t.Errorf("Wrong response argument %q. Expected %q, got %q", key, expected, actual)
+						}
+					}
+					if got.Data != item.expectedData {
+						t.Errorf("Wrong response data. Expected %q, got %q", item.expectedData, got.Data)
+					}
+				}
+			} else if string(body) != item.expected {
 				t.Errorf("Неверный ответ. Expected %v, got %q, len %d", item.expected, body, len(body))
 			}
 			// Проверяем хедеры
@@ -263,3 +302,4 @@ func TestStartServer(t *testing.T) {
 		})
 	}
 }
+
